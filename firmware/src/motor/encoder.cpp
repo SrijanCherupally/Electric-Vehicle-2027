@@ -1,7 +1,11 @@
 #include "motor/encoder.h"
 
 #include <hardware/gpio.h>
+#include <hardware/sync.h>
 #include <string.h>
+
+#include "config.h"
+#include "hardware.h"
 
 // ---------------------------------------------------------------------------
 // PIO program (pico-examples quadrature_encoder.pio, built at runtime with the
@@ -106,10 +110,73 @@ bool QuadratureEncoder::begin() {
 int32_t QuadratureEncoder::read() {
   if (sm_ < 0) return 0;
   // Drain everything queued plus one fresh entry, so the value is never stale.
+  // Interrupts off: the Z-index IRQ also reads, and a half-drained FIFO would
+  // hand one of the two readers an old value.
+  const uint32_t irq = save_and_disable_interrupts();
   uint32_t value = 0;
   int n = (int)pio_sm_get_rx_fifo_level(pio_, sm_) + 1;
   while (n-- > 0) {
     value = pio_sm_get_blocking(pio_, sm_);
   }
+  restore_interrupts(irq);
   return (int32_t)value;
+}
+
+// ---------------------------------------------------------------------------
+// Z index
+// ---------------------------------------------------------------------------
+
+namespace {
+QuadratureEncoder* g_byPin[48] = {nullptr};
+bool g_irqInstalled = false;
+
+void indexIrq() {
+  for (uint pin = 0; pin < 48; ++pin) {
+    if (g_byPin[pin] == nullptr) continue;
+    if (gpio_get_irq_event_mask(pin) & GPIO_IRQ_EDGE_RISE) {
+      gpio_acknowledge_irq(pin, GPIO_IRQ_EDGE_RISE);
+      g_byPin[pin]->onIndexEdge();
+    }
+  }
+}
+}  // namespace
+
+void QuadratureEncoder::attachIndex(uint pinZ) {
+  if (pinZ >= 48) return;
+  pinZ_ = (int)pinZ;
+  gpio_init(pinZ);
+  gpio_set_dir(pinZ, GPIO_IN);
+  gpio_pull_down(pinZ);  // no encoder plugged in = no phantom pulses
+  g_byPin[pinZ] = this;
+  resetIndexStats();
+  if (!g_irqInstalled) {
+    // One shared handler for every index pin this board has (motor encoders).
+    gpio_add_raw_irq_handler_masked64((1ull << PIN_M1_ENC_Z) | (1ull << PIN_M2_ENC_Z), indexIrq);
+    g_irqInstalled = true;
+  }
+  gpio_set_irq_enabled(pinZ, GPIO_IRQ_EDGE_RISE, true);
+  irq_set_enabled(IO_IRQ_BANK0, true);
+}
+
+void QuadratureEncoder::onIndexEdge() {
+  const int32_t c = read();
+  if (zPulses_ == 0) zFirst_ = c;
+  zLast_ = c;
+  int32_t d = (c - zFirst_) % ENCODER_CPR;
+  if (d > ENCODER_CPR / 2) d -= ENCODER_CPR;
+  if (d < -ENCODER_CPR / 2) d += ENCODER_CPR;
+  zDrift_ = d;
+  const int32_t a = d < 0 ? -d : d;
+  if (a > zMaxDrift_) zMaxDrift_ = a;
+  zPulses_ = zPulses_ + 1;
+}
+
+QuadratureEncoder::IndexStats QuadratureEncoder::indexStats() const {
+  return {zPulses_, zLast_, zDrift_, zMaxDrift_};
+}
+
+void QuadratureEncoder::resetIndexStats() {
+  zPulses_ = 0;
+  zDrift_ = 0;
+  zMaxDrift_ = 0;
 }

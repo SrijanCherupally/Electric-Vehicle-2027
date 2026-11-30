@@ -30,6 +30,9 @@ class ThreePhasePwm {
   void begin();                                // configure pins and slices (not started)
   void setDuties(float a, float b, float c);   // high-side duty 0..1 per phase
   void setNeutral() { setDuties(0.5f, 0.5f, 0.5f); }  // zero voltage vector = brake
+  // Duty actually written (after clamping). It becomes active at the next
+  // PWM wrap, so right after waitForPeriodStart() it is the live duty.
+  float duty(int phase) const { return duty_[phase]; }
 
   // Compare level of a phase as last written (0..TOP+1). Levels latch at the
   // PWM wrap, so right after waitForPeriodStart() this is the level in force.
@@ -39,6 +42,8 @@ class ThreePhasePwm {
   static void startAll();             // start every configured slice in phase
   static void waitForPeriodStart();   // block until the next PWM wrap
   static uint32_t counter();          // shared counter, counts up from 0 after the wrap
+  static uint32_t lastWrapUs() { return wrapUs_; }  // timestamp of the wrap just seen
+  static float periodUs();
   static uint32_t top() { return top_; }
   static float frequencyHz();
 
@@ -47,10 +52,12 @@ class ThreePhasePwm {
   uint slice_[3];
   uint chan_[3];
   uint16_t level_[3] = {0, 0, 0};
+  float duty_[3] = {0.5f, 0.5f, 0.5f};
 
   static uint32_t sliceMask_;
   static uint32_t top_;
   static int syncSlice_;
+  static volatile uint32_t wrapUs_;
 };
 
 #endif  // DRV8317_H

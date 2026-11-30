@@ -58,6 +58,7 @@ void Drv8317::clearFault() {
 uint32_t ThreePhasePwm::sliceMask_ = 0;
 uint32_t ThreePhasePwm::top_ = 0;
 int ThreePhasePwm::syncSlice_ = -1;
+volatile uint32_t ThreePhasePwm::wrapUs_ = 0;
 
 ThreePhasePwm::ThreePhasePwm(uint pinA, uint pinB, uint pinC)
     : pins_{pinA, pinB, pinC}, slice_{0, 0, 0}, chan_{0, 0, 0} {}
@@ -100,6 +101,7 @@ void ThreePhasePwm::setDuties(float a, float b, float c) {
     float d = duty[i];
     if (d < 0.0f) d = 0.0f;
     if (d > PWM_MAX_DUTY) d = PWM_MAX_DUTY;
+    duty_[i] = d;
     // Inverted output: high while counter >= level, so level = (1 - duty) * span.
     // The low side is on while counter < level, so level is also the half-width
     // of the low-side window around the valley, in clocks.
@@ -130,6 +132,12 @@ void ThreePhasePwm::waitForPeriodStart() {
   while ((pwm_hw->intr & bit) == 0) {
     tight_loop_contents();
   }
+  wrapUs_ = time_us_32();
+}
+
+float ThreePhasePwm::periodUs() {
+  const float f = frequencyHz();
+  return f > 0.0f ? 1e6f / f : 0.0f;
 }
 
 float ThreePhasePwm::frequencyHz() {

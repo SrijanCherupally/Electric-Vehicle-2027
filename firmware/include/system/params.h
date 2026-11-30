@@ -46,6 +46,10 @@ struct Params {
   float kpLateral;
   float maxHeadingCorr;
   float motorVoltageLimit;
+  float focKp;      // V/A, current mode
+  float focKi;      // V/(A*s)
+  float focILimit;  // A
+  float focR;       // ohm, I*R feedforward
   float gyroScale;
 };
 

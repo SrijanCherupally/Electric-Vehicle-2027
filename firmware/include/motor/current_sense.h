@@ -29,15 +29,29 @@ class CurrentSense {
   void calibrateOffsets(uint16_t samples);  // drivers awake, all phases at 50% duty
   float phaseA(uint8_t motor) const { return amps_[motor][0]; }
   float phaseB(uint8_t motor) const { return amps_[motor][1]; }
+  float phaseC(uint8_t motor) const { return amps_[motor][2]; }
   bool valid(uint8_t motor) const { return valid_[motor]; }  // last sample() was usable
 
   float readBatteryVolts();  // one conversion, ~2 us
+
+  // ---- Diagnostics ----
+  float offsetVolts(uint8_t motor, uint8_t phase) const;
+  uint8_t skippedPhase(uint8_t motor) const { return skip_[motor]; }
+  uint32_t sampleEndUsMax() const;  // worst wrap -> last conversion done, since resetStats()
+  // Conversions that finished after their phase's low-side window had closed.
+  uint32_t lateSamples() const { return late_; }
+  uint32_t totalSamples() const { return total_; }
+  void resetStats();
 
  private:
   float toAmps(uint8_t motor, uint8_t phase, uint16_t raw) const;
   float amps_[MOTORS][3] = {{0, 0, 0}, {0, 0, 0}};
   bool valid_[MOTORS] = {false, false};
   float offset_[MOTORS][3] = {{2048.0f, 2048.0f, 2048.0f}, {2048.0f, 2048.0f, 2048.0f}};
+  uint8_t skip_[MOTORS] = {2, 2};
+  uint32_t maxEndCounts_ = 0;  // PWM counter after the last conversion, worst case
+  uint32_t late_ = 0;
+  uint32_t total_ = 0;
 };
 
 #endif  // CURRENT_SENSE_H

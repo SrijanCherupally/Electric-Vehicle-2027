@@ -13,6 +13,7 @@
 #include "motor/motor_core.h"
 #include "sensors/imu.h"
 #include "system/commands.h"
+#include "system/diagnostics.h"
 #include "system/params.h"
 #include "system/state.h"
 #include "system/telemetry.h"
@@ -32,10 +33,12 @@ void controlTick() {
 
   startButton.update();
   imu.update();
+  motorcore::setCurrentLoop(params.focKp, params.focKi, params.focILimit, params.focR);
   drivetrain.update(dt);
   localizer::update(dt);
   state::update(dt);
   telemetry::update();
+  diagnostics::update();
   statusLed.update();
 }
 

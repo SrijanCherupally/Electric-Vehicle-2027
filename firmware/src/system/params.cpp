@@ -43,6 +43,10 @@ const ParamInfo TABLE[] = {
   {"kp_lateral",          &params.kpLateral,            KP_LATERAL,              0.0f,   50.0f,  "rad/m", "gains",   "lateral drift -> heading"},
   {"max_heading_corr",    &params.maxHeadingCorr,       MAX_HEADING_CORR_RAD,    0.0f,   1.0f,   "rad",   "gains",   "lateral correction clamp"},
   {"volt_limit",          &params.motorVoltageLimit,    MOTOR_VOLTAGE_LIMIT_V,   0.5f,   14.0f,  "V",     "gains",   "per-motor command limit"},
+  {"foc_kp",              &params.focKp,                FOC_CURRENT_KP,          0.0f,   50.0f,  "V/A",   "foc",     "current loop P (FOC_CURRENT_MODE 1)"},
+  {"foc_ki",              &params.focKi,                FOC_CURRENT_KI,          0.0f,   50000.0f,"V/As", "foc",     "current loop I"},
+  {"foc_ilim",            &params.focILimit,            FOC_CURRENT_LIMIT_A,     0.1f,   5.0f,   "A",     "foc",     "current command clamp"},
+  {"foc_r",               &params.focR,                 FOC_PHASE_RESISTANCE_OHM,0.0f,   50.0f,  "ohm",   "foc",     "phase R feedforward (from rmeas)"},
   {"gyro_scale",          &params.gyroScale,            GYRO_SCALE,              0.8f,   1.2f,   "",      "gains",   "yaw rate scale trim"},
 };
 // clang-format on

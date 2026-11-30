@@ -57,6 +57,7 @@ firmware/
     commands             USB command line
     telemetry            Teleplot live view + RAM run log (CSV dump)
     ui                   START button, status LED
+    diagnostics          FOC / encoder bench tools (foc, rmeas, ol, enclin, scope)
   src/main.cpp           core 0 loop at CONTROL_HZ, core 1 runs motorcore
 ```
 
@@ -75,6 +76,54 @@ Do this with the car on a stand, wheels off the ground.
 5. **Check the gyro sign.** Run `tele on`, then turn the car counter-clockwise by hand. `heading_deg` should increase. If it doesn't, flip `IMU_YAW_SIGN`.
 6. **Measure the back-EMF feedforward.** Run `kvcal 2`, then `save`. This sets `kff_vel`.
 7. **Check current-sense coverage under load.** During `mtest`, `status` shows `current samples valid N% / N%`. Current is only sampled while the low-side FET is on. At high phase duty that window gets too short, so the sample is dropped and the last good value is held. If coverage stays low at your run voltage, the iq readings and the software overcurrent check are running on stale values. DRV8317 OCP (nFAULT) still protects the hardware either way.
+
+## FOC debugging (do this before the first floor run)
+
+FOC fails in a handful of known ways. Each one has a command here that finds it, so you rarely need an oscilloscope. When you do want one, the board has test points for it.
+
+Do all of this **on a stand, with the wheels off the ground, on the real battery pack** (8x AA NiMH). Do not hot-plug the board into a bench supply: a low-resistance supply plus the board's ceramic caps can ring to about 20 V when it connects. Turn the supply output on after connecting it, or use the battery.
+
+### Order of tests
+
+| # | Command | What good looks like | If not |
+|---|---|---|---|
+| 1 | `foc` (no motor moving) | CSA zero A/B/C about **1.65 V**; worst cycle well under the 50 us period; 0% late ADC reads | Zero far from 1.65 V: battery missing when offsets were taken (re-run `align`), or a dead CSA |
+| 2 | `align` (automatic at boot) | `ALIGN M1: ok, 585 counts/e-rev` for a 7 pole-pair motor. `foc` prints the pole pairs it implies | Wrong counts: set `MOTOR_POLE_PAIRS` to the printed value. "no encoder counts": cable orientation, magnet gap, 3V3 |
+| 3 | `rmeas 1`, `rmeas 2` | R in ohms, L in uH, plus a ready-made `set foc_kp / foc_ki / foc_r` line | R below ~2 ohm (drone / 400 kV motors): set `FOC_CURRENT_MODE 1` and use the printed gains. Voltage mode would put Uq/R amps through a stalled motor |
+| 4 | `enclin 1`, `enclin 2` | Scale 1.000 (4096 counts/rev); error pk-pk a few mech degrees | Large 1x/rev error = magnet off-center. Large Nx/rev = cogging or too little voltage (pass a higher V) |
+| 5 | spin a wheel 20+ turns by hand, then `foc` | `Z index: ... drift 0 (worst 1-2) OK` | Drift that grows = lost or extra encoder edges: cable, noise, missing ground, magnet too far |
+| 6 | `ol 1 0.5 5 2`, then `scopedump` | ia, ib, ic are clean sines 120 deg apart, the same size | Flat tops = CSA clipping (lower V). One phase dead = motor wire or connector. Noisy / steppy = see the timing line in `foc` |
+| 7 | `mtest 1`, then `scope 1 10` while it spins, then `scopedump` | iq steady, id near 0 | id large = electrical zero wrong (re-run `align`). iq oscillating = current gains too high |
+| 8 | `kvcal 2`, `save` | kff_vel measured | |
+
+Paste `scopedump` output into a spreadsheet or Teleplot and plot ia/ib/ic against t. That is the "probe the currents, they should be sinusoidal" check, sampled at the PWM rate, on all three phases at once.
+
+### Test points (bottom side)
+
+| Pad | Signal | Scale |
+|---|---|---|
+| IA1 + G | Motor 1 phase A current-sense output | 1.65 V = 0 A, **0.25 V/A** (+-5.6 A) |
+| IC2 + G | Motor 2 phase C current-sense output | same |
+| VBAT + G | Battery bus | watch sag while accelerating and pumping while braking |
+| 3V3 | Logic supply | |
+
+The sense output only means something while that phase's low-side FET is on. On a scope you will see a chopped waveform whose envelope is the sine. Trigger on the FOC loop pin to see where the firmware samples: set `FOC_DEBUG_PIN 6` (J10 pin 3, "IO"), and that pin goes high while core 1 runs FOC. The phase voltages can be probed on the MR30 pins.
+
+### What the firmware already defends against
+
+- **Sampling outside the current window.** Each motor reads the two phases with the lowest duty and rebuilds the third, so high duty never gives garbage current. `foc` counts any late read.
+- **Low-resistance motors.** Alignment ramps the voltage until 1 A flows instead of using a fixed 2 V. `rmeas` warns and gives current-loop gains.
+- **Encoder latency.** The angle is advanced by speed x 1.5 PWM periods. This matters for fast, belted motors.
+- **Lost encoder counts.** The Z-index drift check runs all the time. Alignment fails loudly on wrong PPR or pole pairs.
+- **Regen pumping the battery bus.** Above 17.5 V the drivers are held on the zero vector (dynamic brake, which does not pump). Above 19.5 V for 5 ms it latches a fault and stays braked, not Hi-Z. The SMF13A TVS on VBAT clamps short spikes.
+- **No battery (USB only).** Alignment and diagnostics refuse to drive below 5 V, and current offsets are re-taken at every alignment.
+- **Driver faults, overcurrent, a stalled core 0.** nFAULT, the software Iq limit and the command watchdog all latch a fault.
+
+### Hardware notes
+
+- Use NiMH (Eneloop-type), not alkaline. Alkaline sags 4-6 V at 3 A and gets worse every run. `foc` prints the minimum VBAT since `foc reset`.
+- Solder a 100-220 uF / 25 V electrolytic across the battery pack leads, right at the XT30 pigtail. It damps hot-plug ringing and absorbs braking energy. It holds about 16 mJ, which is decoupling, not energy storage under the rules.
+- Never disconnect the battery while a wheel is spinning fast. With nothing to absorb regen, the bus pumps up. The firmware brakes, but do not rely on it.
 
 ## Calibration (on the floor)
 
@@ -111,6 +160,7 @@ Only the pencil may start the run, so `go` over USB is for bench testing only.
 ## Safety behavior
 
 - The DRV8317 nFAULT pin, a software overcurrent check, and a command watchdog on core 1 all latch a fault and put the drivers to sleep.
+- VBAT overvoltage (regen) brakes on the zero vector above 17.5 V and latches a braked fault above 19.5 V.
 - Falling more than `MAX_TRACKING_ERROR_M` behind or ahead of the plan aborts the run.
 - A fresh START press during a run (after 1 s) aborts it.
 

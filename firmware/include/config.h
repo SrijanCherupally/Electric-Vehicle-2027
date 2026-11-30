@@ -99,20 +99,33 @@
 #define PWM_FREQUENCY_HZ 20000       // DRV8317 allows up to 200 kHz
 #define PWM_MAX_DUTY 0.95f           // leaves a low-side window for current sampling
 #define FOC_LOOP_DIVIDER 1           // run FOC every Nth PWM period (1 = every period)
-#define FOC_ALIGN_VOLTAGE_V 2.0f     // voltage vector used during alignment
+#define FOC_ALIGN_VOLTAGE_V 2.0f     // MAX voltage vector during alignment
+#define FOC_ALIGN_CURRENT_A 1.0f     // alignment ramps the voltage up until this current
+                                     // (protects low-resistance drone/400 kV motors:
+                                     // 2 V into 0.2 ohm would be 10 A)
+#define MIN_DRIVE_VBUS_V 5.0f        // below this the drivers are not driven (USB only)
+// Regenerative braking pumps VBAT. The DRV8317 goes Hi-Z at its 21-23 V OVP and is
+// destroyed above 24 V; in Hi-Z the body diodes still rectify back-EMF into VM, so
+// the safe reaction is the zero vector (low sides on = dynamic brake, no pumping).
+#define VBUS_OV_BRAKE_V 17.5f        // above this: brake this cycle (counted in "foc")
+#define VBUS_OV_FAULT_V 19.5f        // above this for OV_FAULT_MS: latch fault, stay braked
+#define VBUS_OV_FAULT_MS 5
+#define VBUS_FILTER_ALPHA 0.05f      // per FOC cycle (~160 Hz at 20 kHz)
+#define FOC_ANGLE_LEAD_PERIODS 1.5f  // angle lead = speed x this many PWM periods (latency)
 #define FOC_ALIGN_SWEEP_MS 800       // one electrical revolution sweep time
 #define FOC_ALIGN_SETTLE_MS 400
 #define FOC_ALIGN_MIN_FRACTION 0.8f  // measured / expected counts per e-rev to accept
                                      // (0.8 still catches an MT6701 left at half resolution)
 #define FOC_CURRENT_MODE 0           // 0 = voltage-mode FOC (default), 1 = dq current loop
-#define FOC_CURRENT_KP 2.0f          // V per A (current mode)
-#define FOC_CURRENT_KI 400.0f        // V per A*s (current mode)
-#define FOC_CURRENT_LIMIT_A 1.5f     // current-mode command clamp
-#define FOC_PHASE_RESISTANCE_OHM 0.0f  // >0 enables I*R feedforward in current mode
+#define FOC_CURRENT_KP 2.0f          // [P] foc_kp, V per A (current mode). "rmeas" suggests one
+#define FOC_CURRENT_KI 400.0f        // [P] foc_ki, V per A*s (current mode)
+#define FOC_CURRENT_LIMIT_A 1.5f     // [P] foc_ilim, current-mode command clamp
+#define FOC_PHASE_RESISTANCE_OHM 0.0f  // [P] foc_r, >0 enables I*R feedforward in current mode
+#define FOC_CURRENT_BANDWIDTH_HZ 1000.0f  // target loop bandwidth for the "rmeas" gain suggestion
 
 // DRV8317H current sense amplifier. GAIN pin is tied to GND on this board.
 // Verify against the DRV8317 datasheet GAIN table before trusting the amps.
-#define CSA_GAIN_V_PER_A 0.25f
+#define CSA_GAIN_V_PER_A 0.25f      // GAIN = AGND (DRV8317H table): 0.25 V/A, +-5.6 A linear
 #define CSA_SIGN (-1.0f)            // flip if measured Iq has the wrong sign
 #define CURRENT_SENSE_ENABLED 1     // sample phase currents every FOC cycle
 // A phase sample counts only if its conversion finishes this long before that
@@ -127,6 +140,11 @@
 // DRV8317 nSLEEP timing (datasheet SLVSGT3, 7.5): tRST 15 - 50 us, tWAKE max 3 ms.
 #define DRV_RESET_PULSE_US 30
 #define DRV_WAKE_MS 3
+
+// ---------- FOC diagnostics (see README "FOC debugging") ----------
+#define SCOPE_SAMPLES 2000          // capture buffer depth (one row per FOC cycle / decimation)
+#define RMEAS_CURRENT_A 1.0f        // test current for "rmeas"
+#define FOC_DEBUG_PIN (-1)          // GPIO high while core 1 runs FOC (6 = J10 IO pin), -1 = off
 
 // ---------- Battery (8x AA NiMH / alkaline) ----------
 #define VBAT_NOMINAL_V 9.6f

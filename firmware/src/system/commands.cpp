@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "motor/motor_core.h"
+#include "system/diagnostics.h"
 #include "system/params.h"
 #include "system/state.h"
 #include "system/telemetry.h"
@@ -14,7 +15,7 @@ namespace commands {
 namespace {
 
 constexpr size_t LINE_MAX = 96;
-constexpr int ARGS_MAX = 4;
+constexpr int ARGS_MAX = 6;
 char g_line[LINE_MAX];
 size_t g_len = 0;
 
@@ -154,6 +155,7 @@ void execute(int argc, char** argv) {
   } else if (!strcasecmp(c, "go")) {
     Serial.println(state::requestStart() ? "GO" : "cannot start (needs READY + valid plan)");
   } else if (!strcasecmp(c, "stop") || !strcasecmp(c, "x")) {
+    motorcore::abortDiag();
     state::requestAbort();
   } else if (!strcasecmp(c, "align")) {
     Serial.println(state::requestRealign() ? "re-aligning" : "busy");
@@ -227,6 +229,7 @@ void printHelp(Print& out) {
       "  mtest [V] [s]           open-loop spin test (wheels up)\n"
       "  kvcal [V] [s]           measure kff_vel (wheels up)\n"
       "Competition: set target_distance / target_time / bottle_line, level, plan, save.");
+  diagnostics::printHelp(out);
 }
 
 }  // namespace commands
