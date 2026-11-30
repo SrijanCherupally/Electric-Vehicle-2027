@@ -123,9 +123,11 @@
 #define FOC_PHASE_RESISTANCE_OHM 0.0f  // [P] foc_r, >0 enables I*R feedforward in current mode
 #define FOC_CURRENT_BANDWIDTH_HZ 1000.0f  // target loop bandwidth for the "rmeas" gain suggestion
 
-// DRV8317H current sense amplifier. GAIN pin is tied to GND on this board.
-// Verify against the DRV8317 datasheet GAIN table before trusting the amps.
-#define CSA_GAIN_V_PER_A 0.25f      // GAIN = AGND (DRV8317H table): 0.25 V/A, +-5.6 A linear
+// DRV8317H current sense amplifier, set by the GAIN pin (DRV8317 datasheet table):
+//   AGND = 0.25 V/A (+-5.6 A), 47k to AGND = 0.5 V/A, floating = 1 V/A (+-1.65 A), AVDD = 2 V/A.
+// Controller v1 / v1.1: GAIN tied to GND -> 0.25. Controller v1.2: GAIN floating -> 1.0
+// (4x finer current readings for ~1 A gimbal motors; keep FOC_CURRENT_LIMIT_A below 1.65 A).
+#define CSA_GAIN_V_PER_A 1.0f       // controller v1.2; use 0.25f for a v1 / v1.1 board
 #define CSA_SIGN (-1.0f)            // flip if measured Iq has the wrong sign
 #define CURRENT_SENSE_ENABLED 1     // sample phase currents every FOC cycle
 // A phase sample counts only if its conversion finishes this long before that

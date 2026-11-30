@@ -68,7 +68,7 @@ firmware/
 Do this with the car on a stand, wheels off the ground.
 
 1. **Encoders need no setup.** The encoder boards use the MT6701QT-ACD (LCSC C49257133), which comes factory-programmed: ABZ output, 1024 PPR, Z width 1 LSB. ABZ is selected in hardware (MODE tied to GND on the encoder PCB). Keep `MT6701_ABZ_PPR = 1024`.
-2. **Check `config.h` against the real hardware:** `MOTOR_POLE_PAIRS` and `GEAR_RATIO`. `CSA_GAIN_V_PER_A = 0.25` matches the DRV8317H datasheet for GAIN tied to AGND, which is how this board is wired.
+2. **Check `config.h` against the real hardware:** `MOTOR_POLE_PAIRS`, `GEAR_RATIO`, and `CSA_GAIN_V_PER_A`: 1.0 for controller v1.2, where the DRV8317H GAIN pin floats; 0.25 for v1 / v1.1, where GAIN is tied to AGND (DRV8317H datasheet GAIN table).
 3. **Boot and watch the serial log.** First check the `IMU: WHO_AM_I = 0x..` line. The TDK part reads 0x47. The TOKMAS ICM-42688-P on the BOM may read a different ID. Any ID except 0x00/0xFF is accepted if the accelerometer reads about 1 g at rest (`IMU_ACCEPT_UNKNOWN_WHO_AM_I`). An ID of 0x00 or 0xFF means there was no SPI response. Write down the ID your board reports. After that the log should go `ALIGN: ok` → `GYRO` → `READY`. For each motor, alignment prints a line like `ALIGN M1: ok, 585 counts/e-rev (expect 585) -> MT6701 ~1024 PPR`. If alignment fails, it tells you why:
    - **no encoder counts:** check the SH1.0 cable orientation (these cables are often reversed), the magnet gap (0.5–2 mm) and centering (within 0.3 mm), the 3V3 at the port, and the motor phases
    - **counts per e-rev wrong:** almost always `MOTOR_POLE_PAIRS` (585 counts/e-rev is what a 7-pole-pair motor gives at 1024 PPR)
@@ -98,14 +98,26 @@ Do all of this **on a stand, with the wheels off the ground, on the real battery
 
 Paste `scopedump` output into a spreadsheet or Teleplot and plot ia/ib/ic against t. That is the "probe the currents, they should be sinusoidal" check, sampled at the PWM rate, on all three phases at once.
 
-### Test points (bottom side)
+### Test points (bottom side, controller v1.2)
+
+All pads are 1.3 mm and labeled on the back silkscreen.
+
+**Motor 1 line** along the left edge (as seen from the top; it is on the right when you flip the board), from top to bottom:
 
 | Pad | Signal | Scale |
 |---|---|---|
-| IA1 + G | Motor 1 phase A current-sense output | 1.65 V = 0 A, **0.25 V/A** (+-5.6 A) |
-| IC2 + G | Motor 2 phase C current-sense output | same |
-| VBAT + G | Battery bus | watch sag while accelerating and pumping while braking |
 | 3V3 | Logic supply | |
+| GND | Scope ground | |
+| M1 IA | Motor 1 phase A current-sense output | 1.65 V = 0 A, **1 V/A** (+-1.65 A) |
+| M1 IC | Motor 1 phase C current-sense output | same |
+| GND | Scope ground | |
+| VBAT | Battery bus | watch sag while accelerating and pumping while braking |
+
+**Motor 2**, next to its driver: **M2 IC** (phase C current, same scale) with a **GND** pad beside it.
+
+Phase B has no pad (its trace is the middle of a 0.4 mm bundle). On a scope, IB = -(IA + IC); `scopedump` logs all three phases.
+
+On a v1 / v1.1 board the pads are IA1, IC2, VBAT and 3V3 with nearby GND pads, at **0.25 V/A**.
 
 The sense output only means something while that phase's low-side FET is on. On a scope you will see a chopped waveform whose envelope is the sine. Trigger on the FOC loop pin to see where the firmware samples: set `FOC_DEBUG_PIN 6` (J10 pin 3, "IO"), and that pin goes high while core 1 runs FOC. The phase voltages can be probed on the MR30 pins.
 
