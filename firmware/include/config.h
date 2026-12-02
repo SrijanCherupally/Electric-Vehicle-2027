@@ -43,7 +43,7 @@
 #define REVERSE_DWELL_S 0.20f    // [P] pause between pushing and backing up
 
 // ---------- Vehicle geometry ----------
-#define WHEEL_DIAMETER_M 0.0600f        // [P] calibrate: roll a known distance, see README
+#define WHEEL_DIAMETER_M 0.0508f        // [P] 2 in wheels; calibrate: roll a known distance, see README
 #define TRACK_WIDTH_M 0.150f            // [P] wheel contact center to center
 #define MP_TO_BOTTLE_CENTER_M 0.300f    // [P] MP -> center of a bottle seated in the pusher
 #define BOTTLE_DIAMETER_M 0.065f        // rules: 6 - 7 cm
