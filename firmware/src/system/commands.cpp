@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "motor/motor_core.h"
+#include "sensors/imu.h"
 #include "system/diagnostics.h"
 #include "system/params.h"
 #include "system/state.h"
@@ -161,6 +162,9 @@ void execute(int argc, char** argv) {
     Serial.println(state::requestRealign() ? "re-aligning" : "busy");
   } else if (!strcasecmp(c, "gyrocal")) {
     Serial.println(state::requestGyroCal() ? "calibrating gyro, keep still" : "needs READY");
+  } else if (!strcasecmp(c, "imu")) {
+    if (notWhileRunning()) return;
+    imu.printDebug(Serial);
   } else if (!strcasecmp(c, "clear")) {
     state::clearFault();
   } else if (!strcasecmp(c, "tele")) {
@@ -223,6 +227,7 @@ void printHelp(Print& out) {
       "  stop | x                abort run / test\n"
       "  align                   redo FOC alignment\n"
       "  gyrocal                 redo gyro bias (keep still)\n"
+      "  imu                     IMU chip ID, live sample, register dump\n"
       "  clear                   clear a fault (then re-aligns)\n"
       "  tele [on|off]           live Teleplot telemetry\n"
       "  dump                    print last run log as CSV\n"

@@ -154,10 +154,10 @@
 #define VBAT_FILTER_ALPHA 0.02f
 
 // ---------- IMU ----------
-// The BOM part (ICM-42688-P from TOKMAS, LCSC C54308212) may not report the
-// TDK WHO_AM_I (0x47). With this set, any other ID except 0x00 / 0xFF (no SPI
-// response) is accepted if the accelerometer then reads about 1 g. Boot prints
-// the ID it found.
+// The TDK part (WHO_AM_I 0x47) and the TOKMAS part on the BOM (LCSC C54308212,
+// chip ID 0xA1) are detected automatically. With this set, any other ID except
+// 0x00 / 0xFF (no SPI response) is tried with the TDK driver and accepted if the
+// accelerometer then reads about 1 g. Boot prints the ID it found.
 #define IMU_ACCEPT_UNKNOWN_WHO_AM_I 1
 #define IMU_YAW_AXIS 2              // 0 = X, 1 = Y, 2 = Z (board flat: Z)
 #define IMU_YAW_SIGN (+1.0f)         // + = counter-clockwise seen from above is positive

@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "hardware.h"
+#include "sensors/tokmas_imu.h"
 #include "system/params.h"
 
 IMU imu;
@@ -31,8 +32,21 @@ bool IMU::begin() {
   digitalWrite(PIN_IMU_CS, HIGH);
   delay(1);
 
-  writeReg(REG_BANK_SEL, 0);
-  const uint8_t who = readReg(REG_WHO_AM_I);
+  // Identify before writing: the TOKMAS part has a different register map. The
+  // first transfer only switches the interface from I2C to SPI.
+  imuspi::read(REG_WHO_AM_I);
+  uint8_t who = imuspi::read(REG_WHO_AM_I);
+  if (who != TDK_WHO_AM_I && imuspi::read(tokmas::REG_CHIP_ID) == tokmas::CHIP_ID) {
+    Serial.printf("IMU: TOKMAS part, chip ID 0x%02X\n", tokmas::CHIP_ID);
+    chip_ = Chip::Tokmas;
+    initialized_ = tokmas::begin();
+    if (!initialized_) Serial.println("IMU: init failed (type 'imu' for a register dump)");
+    return initialized_;
+  }
+
+  chip_ = Chip::Tdk;
+  imuspi::write(REG_BANK_SEL, 0);
+  who = imuspi::read(REG_WHO_AM_I);
   Serial.printf("IMU: WHO_AM_I = 0x%02X (TDK ICM-42688-P = 0x%02X)\n", who, TDK_WHO_AM_I);
 
   int status = imu_.begin();
@@ -41,8 +55,8 @@ bool IMU::begin() {
     // powering the sensors. Finish that part here, then make sure the part
     // really behaves like an ICM-42688 before trusting it.
     Serial.printf("IMU: ID 0x%02X is not TDK's, trying it as a compatible part\n", who);
-    writeReg(REG_BANK_SEL, 0);
-    writeReg(REG_PWR_MGMT0, 0x0F);  // gyro + accel low-noise mode
+    imuspi::write(REG_BANK_SEL, 0);
+    imuspi::write(REG_PWR_MGMT0, 0x0F);  // gyro + accel low-noise mode
     delay(50);                      // gyro start-up ~30 ms
     status = 1;
   }
@@ -77,42 +91,49 @@ bool IMU::begin() {
   return true;
 }
 
-// Raw register access, used only around the library's WHO_AM_I check.
-// ICM-42688 SPI: mode 0 or 3, MSB first, bit 7 of the address = read.
-uint8_t IMU::readReg(uint8_t reg) {
-  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE3));
-  digitalWrite(PIN_IMU_CS, LOW);
-  SPI.transfer(reg | 0x80);
-  const uint8_t v = SPI.transfer(0x00);
-  digitalWrite(PIN_IMU_CS, HIGH);
-  SPI.endTransaction();
-  return v;
+// Gyro in dps, accel in g.
+bool IMU::readSample(float gyro[3], float acc[3]) {
+  if (chip_ == Chip::Tokmas) {
+    tokmas::read(gyro, acc);
+    return true;
+  }
+  if (imu_.getAGT() < 0) return false;
+  gyro[0] = imu_.gyrX(), gyro[1] = imu_.gyrY(), gyro[2] = imu_.gyrZ();
+  acc[0] = imu_.accX(), acc[1] = imu_.accY(), acc[2] = imu_.accZ();
+  return true;
 }
 
-void IMU::writeReg(uint8_t reg, uint8_t value) {
-  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE3));
-  digitalWrite(PIN_IMU_CS, LOW);
-  SPI.transfer(reg & 0x7F);
-  SPI.transfer(value);
-  digitalWrite(PIN_IMU_CS, HIGH);
-  SPI.endTransaction();
+void IMU::printDebug(Print& out) {
+  out.printf("imu %s, driver %s\n", initialized_ ? "ok" : "MISSING",
+             chip_ == Chip::Tokmas ? "TOKMAS" : "TDK");
+  out.printf("ID: reg 0x75 = 0x%02X (TDK 0x%02X), reg 0x1F = 0x%02X (TOKMAS 0x%02X)\n",
+             imuspi::read(REG_WHO_AM_I), TDK_WHO_AM_I, imuspi::read(tokmas::REG_CHIP_ID),
+             tokmas::CHIP_ID);
+  if (initialized_) {
+    float g[3], a[3];
+    if (readSample(g, a)) {
+      out.printf("gyro %.2f %.2f %.2f dps, accel %.3f %.3f %.3f g\n", g[0], g[1], g[2], a[0], a[1],
+                 a[2]);
+    }
+  }
+  out.println("registers:");
+  for (int row = 0; row < 0x80; row += 16) {
+    out.printf("  %02X:", row);
+    for (int i = 0; i < 16; ++i) out.printf(" %02X", imuspi::read((uint8_t)(row + i)));
+    out.println();
+  }
 }
 
 void IMU::update() {
   if (!initialized_) return;
-  if (imu_.getAGT() < 0) return;
+  float gyro[3], acc[3];
+  if (!readSample(gyro, acc)) return;
 
-  float g = 0.0f;
-  switch (IMU_YAW_AXIS) {
-    case 0: g = imu_.gyrX(); break;
-    case 1: g = imu_.gyrY(); break;
-    default: g = imu_.gyrZ(); break;
-  }
-  const float raw = IMU_YAW_SIGN * g * DPS_TO_RADS * params.gyroScale;
+  const float raw = IMU_YAW_SIGN * gyro[IMU_YAW_AXIS] * DPS_TO_RADS * params.gyroScale;
   if (!isfinite(raw) || fabsf(raw) > MAX_VALID_RATE) return;
 
   rawYaw_ = raw;
-  accX_ = imu_.accX() * G_TO_MS2;
+  accX_ = acc[0] * G_TO_MS2;
 
   if (calibrating_) {
     calSum_ += raw;

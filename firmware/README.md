@@ -45,6 +45,7 @@ firmware/
     drivetrain           counts -> meters, per-wheel speed loops
   sensors/
     imu                  ICM-42688-P yaw rate, bias calibration
+    tokmas_imu           driver for the TOKMAS ICM-42688-P (different register map)
     battery              pack voltage + low warning
   control/
     trajectory           analytic trapezoid motion profiles
@@ -69,7 +70,7 @@ Do this with the car on a stand, wheels off the ground.
 
 1. **Encoders need no setup.** The encoder boards use the MT6701QT-ACD (LCSC C49257133), which comes factory-programmed: ABZ output, 1024 PPR, Z width 1 LSB. ABZ is selected in hardware (MODE tied to GND on the encoder PCB). Keep `MT6701_ABZ_PPR = 1024`.
 2. **Check `config.h` against the real hardware:** `MOTOR_POLE_PAIRS`, `GEAR_RATIO`, and `CSA_GAIN_V_PER_A`: 1.0 for controller v1.2, where the DRV8317H GAIN pin floats; 0.25 for v1 / v1.1, where GAIN is tied to AGND (DRV8317H datasheet GAIN table).
-3. **Boot and watch the serial log.** First check the `IMU: WHO_AM_I = 0x..` line. The TDK part reads 0x47. The TOKMAS ICM-42688-P on the BOM may read a different ID. Any ID except 0x00/0xFF is accepted if the accelerometer reads about 1 g at rest (`IMU_ACCEPT_UNKNOWN_WHO_AM_I`). An ID of 0x00 or 0xFF means there was no SPI response. Write down the ID your board reports. After that the log should go `ALIGN: ok` → `GYRO` → `READY`. For each motor, alignment prints a line like `ALIGN M1: ok, 585 counts/e-rev (expect 585) -> MT6701 ~1024 PPR`. If alignment fails, it tells you why:
+3. **Boot and watch the serial log.** First check the `IMU:` lines. The TOKMAS ICM-42688-P on the BOM (LCSC C54308212) is not register-compatible with the TDK part, so it has its own driver: expect `IMU: TOKMAS part, chip ID 0xA1`, then about 1 g and `gyro live`. A TDK part prints `WHO_AM_I = 0x47`. An ID of 0x00 or 0xFF means there was no SPI response. `imu` prints the IDs, a live sample and a register dump. After that the log should go `ALIGN: ok` → `GYRO` → `READY`. For each motor, alignment prints a line like `ALIGN M1: ok, 585 counts/e-rev (expect 585) -> MT6701 ~1024 PPR`. If alignment fails, it tells you why:
    - **no encoder counts:** check the SH1.0 cable orientation (these cables are often reversed), the magnet gap (0.5–2 mm) and centering (within 0.3 mm), the 3V3 at the port, and the motor phases
    - **counts per e-rev wrong:** almost always `MOTOR_POLE_PAIRS` (585 counts/e-rev is what a 7-pole-pair motor gives at 1024 PPR)
 4. **Check directions.** Run `mtest 1`. Both wheels should spin **forward**. If one spins backwards, flip `LEFT_WHEEL_DIR` / `RIGHT_WHEEL_DIR`. If left and right are swapped, swap `LEFT_MOTOR_INDEX` / `RIGHT_MOTOR_INDEX`.

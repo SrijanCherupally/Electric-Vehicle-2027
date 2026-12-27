@@ -6,7 +6,8 @@
 
 #include "ICM42688.h"
 
-// ICM-42688-P on SPI0. Only yaw rate is used for driving; accel is kept for
+// ICM-42688-P on SPI0: the TDK part, or the TOKMAS part of the same name, which
+// needs its own driver (tokmas_imu.h). begin() detects which one is fitted. Only yaw rate is used for driving; accel is kept for
 // telemetry / future use. Units at this boundary: rad/s and m/s^2.
 class IMU {
  public:
@@ -22,6 +23,9 @@ class IMU {
   float bias() const { return bias_; }
   bool isInitialized() const { return initialized_; }
 
+  // IDs, one sample and a register dump. Reads only.
+  void printDebug(Print& out);
+
   // Bias calibration: keep the car still. start, then call update() until done.
   void startBiasCalibration(uint32_t durationMs);
   bool biasCalibrationDone() const { return !calibrating_; }
@@ -29,10 +33,11 @@ class IMU {
   void trackBias(float dt);
 
  private:
-  static uint8_t readReg(uint8_t reg);
-  static void writeReg(uint8_t reg, uint8_t value);
+  enum class Chip : uint8_t { Tdk, Tokmas };
+  bool readSample(float gyro[3], float acc[3]);  // dps, g
 
-  ICM42688 imu_;
+  ICM42688 imu_;  // TDK driver
+  Chip chip_ = Chip::Tdk;
   bool initialized_ = false;
   float rawYaw_ = 0.0f;
   float yawRate_ = 0.0f;
