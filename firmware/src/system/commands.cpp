@@ -179,7 +179,7 @@ void execute(int argc, char** argv) {
     cmdMotorTest(argc, argv, false);
   } else if (!strcasecmp(c, "kvcal")) {
     cmdMotorTest(argc, argv, true);
-  } else {
+  } else if (!diagnostics::handle(argc, argv)) {
     Serial.printf("unknown command '%s' (type 'help')\n", c);
   }
 }

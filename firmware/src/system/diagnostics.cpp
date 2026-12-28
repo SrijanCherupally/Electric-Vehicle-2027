@@ -17,6 +17,7 @@ constexpr float TWO_PI_F = 6.28318530718f;
 enum class Job : uint8_t { None, RMeas, OpenLoop, EncLin };
 Job g_job = Job::None;
 uint8_t g_jobMotor = 0;
+State g_jobState = State::Ready;  // leaving this state aborts the job
 
 bool parseMotor(const char* s, uint8_t& m) {
   if (s == nullptr) return false;
@@ -42,6 +43,29 @@ bool needReady() {
     Serial.println("busy: a diagnostic is running ('stop' aborts it)");
     return false;
   }
+  g_jobState = State::Ready;
+  return true;
+}
+
+// Open loop needs no encoder, so it may also run after a failed alignment (one
+// motor on the bench, no encoder yet). Nothing else limits the current there, so
+// the voltage is capped at what drove <= FOC_ALIGN_CURRENT_A during alignment.
+bool openLoopAllowed(uint8_t m, float& volts) {
+  if (state::current() != State::Fault) return needReady();
+  const AlignResult r = motorcore::alignResult(m);
+  const float cap = motorcore::debugInfo().alignVolts[m];
+  if (motorcore::fault() != MotorFault::None || motorcore::clearPending() ||
+      (r != AlignResult::Ok && r != AlignResult::NoMotion && r != AlignResult::PolePairMismatch) ||
+      cap <= 0.0f) {
+    Serial.println("not available in this fault ('status' for the reason, 'clear' to retry)");
+    return false;
+  }
+  if (g_job != Job::None || motorcore::diagStatus() == motorcore::DiagStatus::Running) {
+    Serial.println("busy: a diagnostic is running ('stop' aborts it)");
+    return false;
+  }
+  if (volts > cap) volts = cap;
+  g_jobState = State::Fault;
   return true;
 }
 
@@ -127,6 +151,25 @@ void finishRMeas() {
                   "current limit at stall.\n",
                   r.ohms);
   }
+}
+
+// RMS of each phase current: equal on a healthy driver + motor.
+void finishOpenLoop() {
+  const uint16_t n = motorcore::scopeCount();
+  double sum[3] = {0, 0, 0}, sq[3] = {0, 0, 0};
+  for (uint16_t i = 0; i < n; ++i) {
+    const motorcore::ScopeRow r = motorcore::scopeRow(i);
+    const float c[3] = {r.ia, r.ib, r.ic};
+    for (int k = 0; k < 3; ++k) sum[k] += c[k], sq[k] += (double)c[k] * c[k];
+  }
+  float rms[3] = {0, 0, 0};
+  for (int k = 0; k < 3 && n > 0; ++k) {
+    const double mean = sum[k] / n;
+    rms[k] = (float)sqrt(fmax(0.0, sq[k] / n - mean * mean));
+  }
+  Serial.printf("ol M%u done: phase current RMS A %.3f B %.3f C %.3f A (should be equal), %u rows, "
+                "'scopedump' to export\n",
+                g_jobMotor + 1, rms[0], rms[1], rms[2], n);
 }
 
 // Encoder linearity: rotor follows a slow open-loop field for one motor rev.
@@ -222,8 +265,7 @@ bool handle(int argc, char** argv) {
     if (argc < 4 || !parseMotor(argv[1], m) || !parseFloat(argv[2], v) || !parseFloat(argv[3], hz) ||
         (argc >= 5 && !parseFloat(argv[4], s))) {
       Serial.println("usage: ol <1|2> <volts> <elec Hz> [seconds]   e.g. ol 1 0.5 5 2");
-    } else if (needReady()) {
-      v = fminf(fabsf(v), MOTOR_VOLTAGE_LIMIT_V);
+    } else if (v = fminf(fabsf(v), MOTOR_VOLTAGE_LIMIT_V); openLoopAllowed(m, v)) {
       s = fminf(fmaxf(s, 0.2f), 20.0f);
       motorcore::scopeArm(m, decimationFor(s));
       if (motorcore::startOpenLoop(m, v, hz, s)) {
@@ -270,7 +312,7 @@ bool handle(int argc, char** argv) {
 void update() {
   if (g_job == Job::None) return;
   // "stop" or a START press aborts.
-  if (state::current() != State::Ready) motorcore::abortDiag();
+  if (state::current() != g_jobState) motorcore::abortDiag();
   const motorcore::DiagStatus st = motorcore::diagStatus();
   if (st == motorcore::DiagStatus::Running) return;
   const Job job = g_job;
@@ -281,11 +323,7 @@ void update() {
   }
   switch (job) {
     case Job::RMeas: finishRMeas(); break;
-    case Job::OpenLoop:
-      Serial.printf("ol M%u done: %u rows captured, 'scopedump' to export. Phase currents should be "
-                    "clean sines 120 deg apart.\n",
-                    g_jobMotor + 1, motorcore::scopeCount());
-      break;
+    case Job::OpenLoop: finishOpenLoop(); break;
     case Job::EncLin: finishEncLin(); break;
     default: break;
   }
